@@ -333,6 +333,15 @@
       },
       "url": "https://packages.unity.com"
     },
+    "jp.keijiro.klak.ndi": {
+      "version": "2.1.6",
+      "depth": 0,
+      "source": "registry",
+      "dependencies": {
+        "com.unity.modules.screencapture": "1.0.0"
+      },
+      "url": "https://registry.npmjs.com"
+    },
     "net.xpixels.reality-roost": {
       "version": "https://github.com/Izzy129/reality-roost.git?path=/Packages/net.xpixels.reality-roost#haptic-floor-sdk",
       "depth": 0,
