@@ -79,11 +79,13 @@ public class TreeGrove : MonoBehaviour
         LowPolyMeshes.MatchLayer(root, gameObject.layer);
 
         LowPolyMeshes.Weight(seasons, out int i, out float t);
-        LowPolyMeshes.SetColor(leafMat, Color.Lerp(leafColors[i % 4], leafColors[(i + 1) % 4], t));
+        bool bloomToLeaf = i % 4 == 0;
+        float mix = bloomToLeaf ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 0.6f, t)) : t;
+        LowPolyMeshes.SetColor(leafMat, Color.Lerp(leafColors[i % 4], leafColors[(i + 1) % 4], mix));
         float winter = Mathf.Clamp01(1f - Mathf.Abs(seasons.season - 3f));
         LowPolyMeshes.SetColor(pineMat, Color.Lerp(pineColor, pineSnowColor, winter));
 
-        float crown = Mathf.Lerp(leafSize[i % 4], leafSize[(i + 1) % 4], t);
+        float crown = Mathf.Lerp(leafSize[i % 4], leafSize[(i + 1) % 4], t) * (bloomToLeaf ? 1f - 0.45f * Mathf.Sin(Mathf.PI * t) : 1f);
         foreach (var l in leaves) if (l) l.localScale = Vector3.one * crown;
 
         float grow = show ? Mathf.SmoothStep(0.15f, 1f, Mathf.InverseLerp(8f, 30f, show.CurrentTime)) : 1f;

@@ -21,6 +21,13 @@ Shader "ELEC328/RockCover"
         _SplitAxis ("Split Axis", Vector) = (1,0,0,0)
         _SplitMin ("Split Min", Float) = 0
         _SplitMax ("Split Max", Float) = 1
+        _SplitEdges ("Split Edges", Vector) = (0.25,0.5,0.75,0)
+        _Night ("Night", Range(0,1)) = 0
+        _Piste ("Piste", Range(0,1)) = 0
+        _PisteWidth ("Piste Width", Float) = 1.9
+        _RunA ("Run Start", Vector) = (0,0,0,0)
+        _RunB ("Run End", Vector) = (0,0,0,0)
+        _Avalanche ("Avalanche", Range(0,1)) = 0
         _NoiseScale ("Noise Scale", Float) = 4
         _NoiseStrength ("Noise Strength", Range(0,0.5)) = 0.1
         _EdgeWidth ("Edge Width", Range(0,0.2)) = 0.03
@@ -60,6 +67,13 @@ Shader "ELEC328/RockCover"
                 float4 _SplitAxis;
                 float _SplitMin;
                 float _SplitMax;
+                float4 _SplitEdges;
+                float _Night;
+                float _Piste;
+                float _PisteWidth;
+                float4 _RunA;
+                float4 _RunB;
+                float _Avalanche;
                 float _NoiseScale;
                 float _NoiseStrength;
                 float _EdgeWidth;
@@ -91,10 +105,42 @@ Shader "ELEC328/RockCover"
                 return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
             }
 
+            float4 leafLitter(float2 p, float3 baseCol)
+            {
+                float2 g = p * 3.0;
+                float2 id = floor(g);
+                float3 col = baseCol * 0.45;
+                float cover = 0;
+                for (int y = -1; y <= 1; y++)
+                {
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float2 c = id + float2(x, y);
+                        float2 center = c + float2(hash21(c + 1.7), hash21(c + 4.1));
+                        float ang = hash21(c + 8.3) * 6.2831853;
+                        float2 q = g - center;
+                        float cs = cos(ang);
+                        float sn = sin(ang);
+                        float2 r = float2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+                        float shape = r.x * r.x / 0.36 + (r.y * r.y) / (0.08 * (1.0 - 0.6 * saturate(abs(r.x) / 0.6)) + 0.005);
+                        float m = 1 - smoothstep(0.75, 1.0, shape);
+                        float pick = hash21(c + 2.9);
+                        float3 lc = pick < 0.3 ? float3(0.80, 0.27, 0.12) : (pick < 0.6 ? float3(0.92, 0.52, 0.16) : (pick < 0.85 ? float3(0.96, 0.78, 0.28) : float3(0.55, 0.34, 0.18)));
+                        lc *= 0.8 + 0.4 * hash21(c + 5.5);
+                        col = lerp(col, lc, m);
+                        cover = max(cover, m);
+                    }
+                }
+                return float4(col, cover);
+            }
+
             half4 frag (Varyings i) : SV_Target
             {
-                float height = saturate((i.positionWS.y - _MinY) / max(_MaxY - _MinY, 1e-4));
-                float2 np = float2(i.positionWS.x + i.positionWS.z, i.positionWS.y) * _NoiseScale * 0.3;
+                float3 wp = i.positionWS;
+                float3 an = abs(normalize(cross(ddy(wp), ddx(wp))));
+                float2 plane = an.y >= max(an.x, an.z) ? wp.xz : (an.x >= an.z ? wp.zy : wp.xy);
+                float height = saturate((wp.y - _MinY) / max(_MaxY - _MinY, 1e-4));
+                float2 np = plane * _NoiseScale * 0.3;
                 float n = valueNoise(np) * 0.75 + valueNoise(np * 3.1) * 0.25 - 0.5;
 
                 float scan = height + n * 0.04 - _Reveal;
@@ -107,17 +153,29 @@ Shader "ELEC328/RockCover"
 
                 float h = lerp(height, 1 - height, _FromBottom);
                 float coverLine = lerp(1.1, -0.1, _Amount);
-                float d = h + n * _NoiseStrength * 2 - coverLine;
+                float dCover = h + n * _NoiseStrength * 2 - coverLine;
 
-                clip(d + _ShadowWidth);
+                float3 ab = _RunB.xyz - _RunA.xyz;
+                float runT = saturate(dot(wp - _RunA.xyz, ab) / max(dot(ab, ab), 1e-4));
+                float runDist = length(wp - (_RunA.xyz + ab * runT));
+                float pisteEdge = runDist / max(_PisteWidth, 1e-3);
+                float dPiste = (1 - pisteEdge) * 0.5 + n * 0.12;
+                dPiste = min(dPiste, (_Piste * 1.2 - runT) * 1.5);
+                dPiste = _Piste > 0.001 ? dPiste : -1;
+
+                float dAval = height + n * 0.15 - lerp(1.15, -0.15, _Avalanche);
+
+                float d = max(dCover, max(dPiste, dAval));
+
+                float4 leaves = leafLitter(np, _CoverColor.rgb);
+                clip(d + _ShadowWidth - 0.1 * _Variety * (1 - leaves.a));
 
                 float3 col = _CoverColor.rgb * (0.9 + 0.2 * valueNoise(np * 2.0));
                 float edge = 1 - saturate(d / max(_EdgeWidth, 1e-4));
                 col += col * 0.35 * edge;
 
-                float tintPick = valueNoise(np * 1.3 + 11.7);
-                float3 tint = lerp(float3(0.62, 0.48, 0.36), float3(1.25, 1.1, 0.6), tintPick);
-                col = lerp(col, col * tint, _Variety);
+                float pisteMain = step(max(dCover, dAval), dPiste) * step(0, dPiste);
+                col *= lerp(float3(1, 1, 1), float3(0.84, 0.9, 1.0), smoothstep(0.5, 1.0, pisteEdge) * pisteMain);
 
                 float2 cell = floor(np * 18.0);
                 float pick = hash21(cell);
@@ -125,18 +183,39 @@ Shader "ELEC328/RockCover"
                 float3 petal = hash21(cell + 7.3) > 0.5 ? float3(1.0, 0.62, 0.8) : float3(1.0, 0.9, 0.35);
                 col = lerp(col, petal * (_CoverColor.r + _CoverColor.g + _CoverColor.b) / 1.6, flower);
 
-                float u = saturate((dot(i.positionWS.xz, _SplitAxis.xy) - _SplitMin) / max(_SplitMax - _SplitMin, 1e-4));
-                float band = min(floor(u * 4), 3);
-                float3 bandCol = band < 0.5 ? _SplitA.rgb : (band < 1.5 ? _SplitB.rgb : (band < 2.5 ? _SplitC.rgb : _SplitD.rgb));
-                bandCol *= 0.9 + 0.2 * valueNoise(np * 2.0);
-                float seam = step(0.98, frac(u * 4)) + step(frac(u * 4), 0.02);
-                bandCol = lerp(bandCol, bandCol * 0.35, saturate(seam) * step(0.001, _Split));
-                col = lerp(col, bandCol, saturate(_Split * 4 - band));
+                col = lerp(col, leaves.rgb * (1 - _Night), _Variety);
 
                 float twinkle = step(0.97, hash21(cell + floor(_Time.y * 3.0)));
+
+                float u = saturate((dot(wp.xz, _SplitAxis.xy) - _SplitMin) / max(_SplitMax - _SplitMin, 1e-4));
+                float band = u < _SplitEdges.x ? 0 : (u < _SplitEdges.y ? 1 : (u < _SplitEdges.z ? 2 : 3));
+                float lo = band < 0.5 ? 0 : (band < 1.5 ? _SplitEdges.x : (band < 2.5 ? _SplitEdges.y : _SplitEdges.z));
+                float hi = band < 0.5 ? _SplitEdges.x : (band < 1.5 ? _SplitEdges.y : (band < 2.5 ? _SplitEdges.z : 1));
+                float shade = 0.85 + 0.3 * valueNoise(np * 2.0);
+                float fp = hash21(floor(np * 14.0) + 3.3);
+
+                float3 spring = float3(0.55, 0.78, 0.42) * shade;
+                spring = lerp(spring, _SplitA.rgb, step(0.45, fp));
+                spring = lerp(spring, float3(1, 1, 1), step(0.9, fp));
+
+                float blades = valueNoise(float2(np.x * 22.0, np.y * 3.0));
+                float3 summer = _SplitB.rgb * (0.75 + 0.5 * blades);
+                summer = lerp(summer, float3(1.0, 0.88, 0.3), step(0.94, fp));
+
+                float3 fall = leafLitter(np + 17.0, _SplitC.rgb * 0.8).rgb;
+
+                float3 winter = _SplitD.rgb * shade;
+                winter = lerp(winter, float3(1.5, 1.5, 1.5), twinkle);
+
+                float3 bandCol = band < 0.5 ? spring : (band < 1.5 ? summer : (band < 2.5 ? fall : winter));
+                float seamDist = min(band > 0.5 ? u - lo : 1, band < 2.5 ? hi - u : 1);
+                bandCol = lerp(bandCol, bandCol * 0.3, (1 - smoothstep(0.0, 0.008, seamDist)) * step(0.001, _Split));
+                bandCol *= 1 - _Night;
+                col = lerp(col, bandCol, saturate(_Split * 4 - band));
+
                 col = lerp(col, float3(1, 1, 1) * 1.5, twinkle * _Sparkle * _CoverColor.r * (1 - _Split));
 
-                if (d < 0) col = _CoverColor.rgb * 0.55;
+                if (d < 0) col = lerp(_CoverColor.rgb * 0.55, col, leaves.a * _Variety);
 
                 return half4(col, 1);
             }

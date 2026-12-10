@@ -30,6 +30,10 @@ public class RockCover : MonoBehaviour
     };
     [Range(0f, 1f)] public float growth = 1f;
     [Range(0f, 1f)] public float snowSlope = 0f;
+    public float pisteWidth = 1.9f;
+    public Vector3 splitEdges = new Vector3(0.35f, 0.515f, 0.675f);
+    [HideInInspector] public Vector3 pisteStart;
+    [HideInInspector] public Vector3 pisteEnd;
     public CoverPreset[] presets = new CoverPreset[4];
 
     Renderer rend;
@@ -49,6 +53,13 @@ public class RockCover : MonoBehaviour
     static readonly int SplitAxisId = Shader.PropertyToID("_SplitAxis");
     static readonly int SplitMinId = Shader.PropertyToID("_SplitMin");
     static readonly int SplitMaxId = Shader.PropertyToID("_SplitMax");
+    static readonly int SplitEdgesId = Shader.PropertyToID("_SplitEdges");
+    static readonly int NightId = Shader.PropertyToID("_Night");
+    static readonly int PisteId = Shader.PropertyToID("_Piste");
+    static readonly int PisteWidthId = Shader.PropertyToID("_PisteWidth");
+    static readonly int RunAId = Shader.PropertyToID("_RunA");
+    static readonly int RunBId = Shader.PropertyToID("_RunB");
+    static readonly int AvalancheId = Shader.PropertyToID("_Avalanche");
     static readonly int[] SplitColorIds =
     {
         Shader.PropertyToID("_SplitA"), Shader.PropertyToID("_SplitB"),
@@ -105,13 +116,7 @@ public class RockCover : MonoBehaviour
         float flowers = Mathf.Lerp(a.flowers, b.flowers, t);
         float variety = Mathf.Lerp(a.variety, b.variety, t);
         amount *= growth;
-        amount = Mathf.Max(amount, snowSlope);
-
-        if (avalanche > 0f)
-        {
-            amount = Mathf.Max(amount, avalanche);
-            color = Color.Lerp(color, Color.white, avalanche);
-        }
+        color = Color.Lerp(color, Color.white, avalanche);
         color *= 1f - seasons.night;
 
         Bounds rock = rend.bounds;
@@ -125,6 +130,13 @@ public class RockCover : MonoBehaviour
         block.SetFloat(FlowersId, flowers);
         block.SetFloat(VarietyId, variety);
         block.SetFloat(RevealId, reveal);
+        block.SetFloat(NightId, seasons.night);
+        block.SetFloat(PisteId, snowSlope);
+        block.SetFloat(PisteWidthId, pisteWidth);
+        block.SetVector(RunAId, pisteStart);
+        block.SetVector(RunBId, pisteEnd);
+        block.SetFloat(AvalancheId, avalanche);
+        block.SetVector(SplitEdgesId, splitEdges);
 
         Vector3 right = viewer ? viewer.right : Vector3.right;
         Vector2 axis = new Vector2(right.x, right.z).normalized;
@@ -154,7 +166,7 @@ public class RockCover : MonoBehaviour
         block.SetVector(SplitAxisId, new Vector4(axis.x, axis.y, 0f, 0f));
         block.SetFloat(SplitMinId, lo);
         block.SetFloat(SplitMaxId, hi);
-        for (int k = 0; k < 4 && k < splitColors.Length; k++) block.SetColor(SplitColorIds[k], splitColors[k] * (1f - seasons.night));
+        for (int k = 0; k < 4 && k < splitColors.Length; k++) block.SetColor(SplitColorIds[k], splitColors[k]);
         rend.SetPropertyBlock(block);
     }
 }
